@@ -1,0 +1,309 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HostelMeter · Daily energy and water feedback for hostel blocks</title>
+<meta name="description" content="HostelMeter: block-level daily electricity and water dashboard for hostels. 2026CSAE102 Technology and Sustainability mini-project, Bennett University.">
+<style>
+  :root{--dk:#10241F;--tl:#1F7A6B;--tl2:#2E9C89;--tl3:#8FC7BB;--or:#E39B2D;--orbg:#FFF2DC;--bg:#F2F4F1;--card:#fff;--mut:#5B6B66;--ln:#D5DDD9;--err:#B3261E}
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:Inter,"Segoe UI",Roboto,Arial,sans-serif;background:var(--bg);color:var(--dk);line-height:1.45}
+  header{background:var(--dk);color:#fff;padding:14px 20px;display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between}
+  header h1{font-size:22px;letter-spacing:-.3px}
+  header p{font-size:13px;color:#A9C0B9}
+  .toggle{display:flex;gap:6px}
+  .toggle button{border:1px solid #A9C0B9;background:transparent;color:#A9C0B9;border-radius:20px;padding:6px 16px;font-size:14px;cursor:pointer}
+  .toggle button.on{background:var(--tl);border-color:var(--tl);color:#fff}
+  .banner{background:var(--orbg);color:#7A4A00;font-size:13px;padding:8px 20px;border-bottom:1px solid #F1D7A8}
+  main{max-width:1180px;margin:0 auto;padding:18px;display:grid;gap:16px;grid-template-columns:2fr 1fr}
+  .card{background:var(--card);border-radius:8px;border-top:4px solid var(--tl);padding:16px 18px;min-width:0}
+  .card.o{border-top-color:var(--or)}
+  .card h2{font-size:16px;margin-bottom:10px}
+  .stats{grid-column:1/-1;display:grid;grid-template-columns:repeat(4,1fr);gap:16px}
+  .stat{background:#fff;border-radius:8px;padding:14px 16px}
+  .stat b{display:block;font-size:24px;color:var(--tl)}
+  .stat span{font-size:12.5px;color:var(--mut)}
+  #chart{width:100%;height:auto;display:block}
+  .legend{display:flex;flex-wrap:wrap;gap:14px;font-size:12.5px;color:var(--mut);margin-top:6px}
+  .legend i{display:inline-block;width:12px;height:12px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+  #flags{list-style:none;display:grid;gap:8px;max-height:260px;overflow:auto}
+  #flags li{background:var(--orbg);border-left:4px solid var(--or);padding:8px 10px;font-size:13.5px;border-radius:4px}
+  #flags li.none{background:#EEF6F3;border-left-color:var(--tl)}
+  label{font-size:12.5px;color:var(--mut);display:block;margin-bottom:3px}
+  input,select{width:100%;padding:8px 10px;border:1px solid #C9D3CF;border-radius:6px;font-size:14px;background:#fff}
+  .row{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:10px}
+  .btn{background:var(--tl);color:#fff;border:0;border-radius:6px;padding:9px 18px;font-size:14px;cursor:pointer}
+  .btn.ghost{background:transparent;color:var(--tl);border:1px solid var(--tl)}
+  .msg{font-size:13.5px;margin-top:10px;min-height:20px}
+  .msg.err{color:var(--err)} .msg.ok{color:var(--tl)}
+  .calc-out{display:grid;gap:8px;margin-top:12px}
+  .calc-out div{display:flex;justify-content:space-between;font-size:14px;border-bottom:1px solid var(--ln);padding-bottom:6px}
+  .calc-out b{font-size:16px}
+  input[type=range]{padding:0;accent-color:var(--tl)}
+  .note{font-size:12px;color:var(--mut);margin-top:8px}
+  footer{text-align:center;font-size:12px;color:var(--mut);padding:18px}
+  .wide{grid-column:1/-1}
+  @media (max-width:820px){
+    main{grid-template-columns:1fr;padding:12px}
+    .stats{grid-template-columns:1fr 1fr}
+    .row{grid-template-columns:1fr 1fr}
+  }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>HostelMeter</h1>
+    <p>Daily energy and water feedback for hostel blocks</p>
+  </div>
+  <div class="toggle" role="tablist">
+    <button id="btn-elec" class="on" data-metric="kwh">Electricity</button>
+    <button id="btn-water" data-metric="litres">Water</button>
+  </div>
+</header>
+<div class="banner" id="banner">Demo mode: readings shown are <b>simulated sample data</b>, not real meter measurements.</div>
+
+<main>
+  <section class="stats" id="stats"></section>
+
+  <section class="card">
+    <h2 id="chart-title">Electricity use by block · last 7 days (kWh)</h2>
+    <svg id="chart" viewBox="0 0 720 320" role="img" aria-label="Grouped bar chart of daily use by block"></svg>
+    <div class="legend" id="legend"></div>
+  </section>
+
+  <section class="card o">
+    <h2>Flags (above mean + 1.5σ and +15%)</h2>
+    <ul id="flags"></ul>
+    <p class="note">A flag means a reading is unusually high for that block. The warden should check for a leak, a fault or waste.</p>
+  </section>
+
+  <section class="card">
+    <h2>Add a daily reading</h2>
+    <form id="entry" novalidate>
+      <div class="row">
+        <div><label for="f-block">Block</label><select id="f-block"></select></div>
+        <div><label for="f-date">Date</label><input id="f-date" type="date"></div>
+        <div><label for="f-kwh">Electricity (kWh)</label><input id="f-kwh" type="text" inputmode="decimal" placeholder="e.g. 120"></div>
+        <div><label for="f-litres">Water (litres)</label><input id="f-litres" type="text" inputmode="decimal" placeholder="e.g. 9000"></div>
+      </div>
+      <button class="btn" type="submit" id="f-save">Save reading</button>
+      <button class="btn ghost" type="button" id="f-reset">Reset to sample data</button>
+      <button class="btn ghost" type="button" id="f-export">Export CSV</button>
+      <div class="msg" id="f-msg" aria-live="polite"></div>
+    </form>
+  </section>
+
+  <section class="card o">
+    <h2>What-if savings calculator</h2>
+    <label for="c-block">Apply to</label>
+    <select id="c-block"></select>
+    <label for="c-pct" style="margin-top:10px">Reduce use by <b id="c-pct-val">10</b>%</label>
+    <input id="c-pct" type="range" min="0" max="50" step="1" value="10">
+    <div class="calc-out">
+      <div><span>Electricity saved / week</span><b id="c-kwh">0 kWh</b></div>
+      <div><span>Water saved / week</span><b id="c-litres">0 L</b></div>
+      <div><span>CO₂ avoided / week</span><b id="c-co2">0 kg</b></div>
+    </div>
+    <p class="note">CO₂ = kWh saved × 0.727 kg/kWh (India grid weighted-average emission factor, CEA CO₂ Baseline Database v20).</p>
+  </section>
+</main>
+<footer>HostelMeter · 2026CSAE102 Technology and Sustainability · Bennett University<br>Atharv Gupta · Munna Kumar · Shreyansh Gupta Batchu · Ishaan Mani Tripathi</footer>
+
+<script>
+(function(){
+  "use strict";
+  var EMISSION_FACTOR = 0.727;      // kg CO2 per kWh (CEA v20)
+  var THRESHOLD_SIGMA = 1.5;        // flag if x > mean + 1.5 * sd
+  var MIN_RISE = 0.15;              // ...and at least 15% above the block average (ignores tiny normal changes)
+  var BLOCKS = ["Block A","Block B","Block C","Block D"];
+  var COLORS = ["#1F7A6B","#2E9C89","#8FC7BB","#10241F"];
+  var STORE_KEY = "hostelmeter-readings-v1";
+  var metric = "kwh";
+
+  // ---------- Simulated sample data (7 days x 4 blocks) ----------
+  function sampleData(){
+    var base = new Date(); base.setHours(0,0,0,0); base.setDate(base.getDate()-7);
+    var kwh = [
+      [118,122,115,120,117,125,119],
+      [104,108,101,168,106,103,107],   // Block B: electricity spike on day 4
+      [131,128,134,129,133,127,130],
+      [ 96, 99, 94, 98, 95,101, 97]
+    ];
+    var lit = [
+      [8800,9100,8700,8950,9050,8900,9000],
+      [7600,7800,7500,7700,7650,7550,7750],
+      [9900,10100,9800,10000,9950,13900,10050], // Block C: water spike on day 6 (possible leak)
+      [7100,7250,7050,7200,7150,7300,7000]
+    ];
+    var out = [];
+    for (var d=0; d<7; d++){
+      var dt = new Date(base); dt.setDate(base.getDate()+d);
+      var iso = toISO(dt);
+      for (var b=0; b<4; b++) out.push({block:BLOCKS[b], date:iso, kwh:kwh[b][d], litres:lit[b][d]});
+    }
+    return out;
+  }
+  function toISO(d){ return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0"); }
+
+  // ---------- Storage (light, per-browser; safe if unavailable) ----------
+  function load(){
+    try { var s = localStorage.getItem(STORE_KEY); if (s) return JSON.parse(s); } catch(e){}
+    return sampleData();
+  }
+  function save(){ try { localStorage.setItem(STORE_KEY, JSON.stringify(readings)); } catch(e){} }
+  var readings = load();
+
+  // ---------- Pure logic (exposed for tests) ----------
+  function mean(a){ return a.reduce(function(s,x){return s+x;},0)/a.length; }
+  function sd(a){ var m=mean(a); return Math.sqrt(a.reduce(function(s,x){return s+(x-m)*(x-m);},0)/a.length); }
+  function isAnomaly(value, history){
+    if (history.length < 3) return false;
+    var m = mean(history);
+    return value > m + THRESHOLD_SIGMA * sd(history) && value > m * (1 + MIN_RISE);
+  }
+  function co2(kwhSaved){ return Math.round(kwhSaved * EMISSION_FACTOR * 10)/10; }
+  function parseReading(text){
+    var t = String(text).trim();
+    if (t === "") return {ok:false, error:"is required"};
+    if (!/^-?\d+(\.\d+)?$/.test(t)) return {ok:false, error:"must be a number"};
+    var v = parseFloat(t);
+    if (v < 0) return {ok:false, error:"cannot be negative"};
+    return {ok:true, value:v};
+  }
+  window.HostelMeter = {isAnomaly:isAnomaly, co2:co2, parseReading:parseReading, mean:mean, sd:sd,
+                        getReadings:function(){return readings.slice();}, EMISSION_FACTOR:EMISSION_FACTOR};
+
+  // ---------- Helpers ----------
+  function dates(){ var u={}; readings.forEach(function(r){u[r.date]=1;}); return Object.keys(u).sort().slice(-7); }
+  function blockSeries(block, key){ return readings.filter(function(r){return r.block===block;}).sort(function(a,b){return a.date<b.date?-1:1;}).map(function(r){return r[key];}); }
+  function getVal(block,date,key){ for (var i=0;i<readings.length;i++){var r=readings[i]; if(r.block===block&&r.date===date) return r[key];} return null; }
+  function flagged(block,date,key){
+    var v = getVal(block,date,key); if (v===null) return false;
+    var hist = readings.filter(function(r){return r.block===block;}).map(function(r){return r[key];});
+    return isAnomaly(v, hist);
+  }
+  function fmt(n){ return Math.round(n).toLocaleString("en-IN"); }
+  function dayLabel(iso){ var d=new Date(iso+"T00:00:00"); return d.toLocaleDateString("en-IN",{weekday:"short", day:"numeric"}); }
+  function unit(){ return metric==="kwh" ? "kWh" : "L"; }
+
+  // ---------- Render ----------
+  function renderStats(){
+    var ds = dates(), last = readings.filter(function(r){return ds.indexOf(r.date)>=0;});
+    var tk = last.reduce(function(s,r){return s+r.kwh;},0), tl = last.reduce(function(s,r){return s+r.litres;},0);
+    var nf = 0; ["kwh","litres"].forEach(function(k){ BLOCKS.forEach(function(b){ ds.forEach(function(d){ if (flagged(b,d,k)) nf++; }); }); });
+    document.getElementById("stats").innerHTML =
+      '<div class="stat"><b>'+fmt(tk)+' kWh</b><span>Electricity, last 7 days</span></div>'+
+      '<div class="stat"><b>'+fmt(tl)+' L</b><span>Water, last 7 days</span></div>'+
+      '<div class="stat"><b>'+fmt(tk*EMISSION_FACTOR)+' kg</b><span>CO₂ from electricity</span></div>'+
+      '<div class="stat"><b id="flag-count">'+nf+'</b><span>Flagged readings</span></div>';
+  }
+
+  function renderChart(){
+    var svg = document.getElementById("chart"), ds = dates(), key = metric;
+    var W=720,H=320,L=56,R=10,T=18,B=40, cw=W-L-R, ch=H-T-B;
+    var max = 0; ds.forEach(function(d){ BLOCKS.forEach(function(b){ var v=getVal(b,d,key); if(v!==null&&v>max) max=v; }); });
+    max = max*1.12 || 1;
+    var step = Math.pow(10, Math.floor(Math.log10(max/4))); var tick = Math.ceil(max/4/step)*step;
+    var h = "";
+    for (var y=0; y<=max; y+=tick){
+      var py = T+ch-(y/max)*ch;
+      h += '<line x1="'+L+'" x2="'+(W-R)+'" y1="'+py+'" y2="'+py+'" stroke="#E5EAE8"/>';
+      h += '<text x="'+(L-8)+'" y="'+(py+4)+'" font-size="11" fill="#5B6B66" text-anchor="end">'+fmt(y)+'</text>';
+    }
+    var gw = cw/Math.max(ds.length,1), bw = Math.min(16,(gw-14)/4);
+    ds.forEach(function(d,i){
+      var gx = L + i*gw + (gw-bw*4-6)/2;
+      BLOCKS.forEach(function(b,j){
+        var v = getVal(b,d,key); if (v===null) return;
+        var bh = (v/max)*ch, x = gx + j*(bw+2), y = T+ch-bh, f = flagged(b,d,key);
+        h += '<rect class="bar'+(f?' flag':'')+'" data-block="'+b+'" data-date="'+d+'" x="'+x+'" y="'+y+'" width="'+bw+'" height="'+bh+'" fill="'+(f?'#E39B2D':COLORS[j])+'"><title>'+b+' · '+d+': '+fmt(v)+' '+unit()+(f?' (flagged)':'')+'</title></rect>';
+        if (f) h += '<text x="'+(x+bw/2)+'" y="'+(y-5)+'" font-size="12" fill="#B86E00" text-anchor="middle">⚑</text>';
+      });
+      h += '<text x="'+(L+i*gw+gw/2)+'" y="'+(H-B+18)+'" font-size="11.5" fill="#5B6B66" text-anchor="middle">'+dayLabel(d)+'</text>';
+    });
+    h += '<line x1="'+L+'" x2="'+(W-R)+'" y1="'+(T+ch)+'" y2="'+(T+ch)+'" stroke="#A9B6B1"/>';
+    svg.innerHTML = h;
+    document.getElementById("chart-title").textContent = (metric==="kwh"?"Electricity":"Water")+" use by block · last 7 days ("+(metric==="kwh"?"kWh":"litres")+")";
+    document.getElementById("legend").innerHTML = BLOCKS.map(function(b,j){return '<span><i style="background:'+COLORS[j]+'"></i>'+b+'</span>';}).join("") + '<span><i style="background:#E39B2D"></i>Flagged</span>';
+  }
+
+  function renderFlags(){
+    var ds = dates(), items = [];
+    ["kwh","litres"].forEach(function(k){
+      BLOCKS.forEach(function(b){
+        var hist = readings.filter(function(r){return r.block===b;}).map(function(r){return r[k];}), m = mean(hist);
+        ds.forEach(function(d){
+          if (flagged(b,d,k)){ var v=getVal(b,d,k); items.push('<li><b>'+b+'</b> · '+dayLabel(d)+' · '+(k==="kwh"?"Electricity ":"Water ")+fmt(v)+(k==="kwh"?" kWh":" L")+' (<b>+'+Math.round((v/m-1)*100)+'%</b> vs block average)</li>'); }
+        });
+      });
+    });
+    document.getElementById("flags").innerHTML = items.length ? items.join("") : '<li class="none">No unusual readings in the last 7 days.</li>';
+  }
+
+  function renderCalc(){
+    var sel = document.getElementById("c-block").value, pct = +document.getElementById("c-pct").value/100, ds = dates();
+    var rows = readings.filter(function(r){ return ds.indexOf(r.date)>=0 && (sel==="all" || r.block===sel); });
+    var k = rows.reduce(function(s,r){return s+r.kwh;},0)*pct, l = rows.reduce(function(s,r){return s+r.litres;},0)*pct;
+    document.getElementById("c-pct-val").textContent = Math.round(pct*100);
+    document.getElementById("c-kwh").textContent = (Math.round(k*10)/10).toLocaleString("en-IN")+" kWh";
+    document.getElementById("c-litres").textContent = fmt(l)+" L";
+    document.getElementById("c-co2").textContent = co2(k).toLocaleString("en-IN")+" kg";
+  }
+
+  function renderAll(){ renderStats(); renderChart(); renderFlags(); renderCalc(); }
+
+  // ---------- Controls ----------
+  var bs = document.getElementById("f-block"), cb = document.getElementById("c-block");
+  BLOCKS.forEach(function(b){ bs.add(new Option(b,b)); });
+  cb.add(new Option("All blocks","all")); BLOCKS.forEach(function(b){ cb.add(new Option(b,b)); });
+
+  function nextDate(){ var ds=dates(); var d=new Date(ds[ds.length-1]+"T00:00:00"); d.setDate(d.getDate()+1); return toISO(d); }
+  document.getElementById("f-date").value = nextDate();
+
+  Array.prototype.forEach.call(document.querySelectorAll(".toggle button"), function(btn){
+    btn.addEventListener("click", function(){
+      metric = btn.getAttribute("data-metric");
+      Array.prototype.forEach.call(document.querySelectorAll(".toggle button"), function(x){x.classList.toggle("on", x===btn);});
+      renderChart();
+    });
+  });
+
+  document.getElementById("entry").addEventListener("submit", function(e){
+    e.preventDefault();
+    var msg = document.getElementById("f-msg"); msg.className="msg";
+    var block = bs.value, date = document.getElementById("f-date").value;
+    var k = parseReading(document.getElementById("f-kwh").value), l = parseReading(document.getElementById("f-litres").value);
+    if (!date){ msg.className="msg err"; msg.textContent="Please choose a date."; return; }
+    if (!k.ok){ msg.className="msg err"; msg.textContent="Electricity reading "+k.error+"."; return; }
+    if (!l.ok){ msg.className="msg err"; msg.textContent="Water reading "+l.error+"."; return; }
+    readings = readings.filter(function(r){ return !(r.block===block && r.date===date); });
+    readings.push({block:block, date:date, kwh:k.value, litres:l.value});
+    save(); renderAll();
+    var fl = flagged(block,date,"kwh") || flagged(block,date,"litres");
+    msg.className = "msg ok";
+    msg.textContent = "Saved: "+block+", "+date+" — "+k.value+" kWh, "+l.value+" L."+(fl?" ⚑ This reading is flagged as unusual.":"");
+    document.getElementById("f-kwh").value=""; document.getElementById("f-litres").value="";
+  });
+
+  document.getElementById("f-reset").addEventListener("click", function(){
+    readings = sampleData(); try{localStorage.removeItem(STORE_KEY);}catch(e){}
+    document.getElementById("f-date").value = nextDate();
+    var msg=document.getElementById("f-msg"); msg.className="msg ok"; msg.textContent="Sample data restored."; renderAll();
+  });
+
+  document.getElementById("f-export").addEventListener("click", function(){
+    var csv = "block,date,kwh,litres\n" + readings.map(function(r){return [r.block,r.date,r.kwh,r.litres].join(",");}).join("\n");
+    var a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([csv],{type:"text/csv"}));
+    a.download = "hostelmeter-readings.csv"; document.body.appendChild(a); a.click(); a.remove();
+  });
+
+  document.getElementById("c-pct").addEventListener("input", renderCalc);
+  cb.addEventListener("change", renderCalc);
+
+  renderAll();
+})();
+</script>
+</body>
+</html>
